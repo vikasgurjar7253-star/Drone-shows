@@ -649,6 +649,8 @@
     off.width = aw;
     off.height = ah;
     const octx = off.getContext("2d");
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = "high";
 
     if (userEdit) {
       const z = userEdit.zoom;
@@ -1210,7 +1212,7 @@
         cropY,
         cropW,
         cropH,
-        360,
+        360 + 120,
         applyUserTransform ? userEdit : null
       );
       const { aw, ah, data } = scaled;
@@ -1283,12 +1285,12 @@
       const finalOval = {
         cx: face.cx,
         cy: face.cy,
-        rx: face.ovalRx * 0.98,
-        ry: face.ovalRy * 1.02,
-        allowRimTrim: true,
+        rx: face.ovalRx * 1.12,
+        ry: face.ovalRy * 1.16,
+        allowRimTrim: false,
         crownCy: face.cy - face.h * 0.16,
-        crownRx: face.ovalRx * 0.96,
-        crownRy: face.ovalRy * 1.08,
+        crownRx: face.ovalRx * 1.1,
+        crownRy: face.ovalRy * 1.18,
       };
       const bgFinal = removeBackground(data, aw, ah, finalOval);
       fgMask = bgFinal.mask;
@@ -1301,7 +1303,7 @@
           for (let x = 2; x < aw - 2; x++) {
             const idx = y * aw + x;
             if (!fgMask[idx]) continue;
-            const dx = (x - face.cx) / (face.ovalRx * 1.15);
+            const dx = (x - face.cx) / (face.ovalRx * 1.16);
             const dy = (y - crownCy) / (face.ovalRy * 1.24);
             if (dx * dx + dy * dy <= 1) {
               eroded[idx] = 1;
@@ -1325,7 +1327,7 @@
           for (let x = 0; x < aw; x++) {
             const idx = y * aw + x;
             if (!fgMask[idx]) continue;
-            const dx = (x - face.cx) / (face.ovalRx * 1.15);
+            const dx = (x - face.cx) / (face.ovalRx * 1.16);
             const dy = (y - crownCy) / (face.ovalRy * 1.24);
             if (dx * dx + dy * dy <= 1 || y >= ah - 3) {
               opened[idx] = 1;
@@ -1354,13 +1356,13 @@
             if (!opened[idx]) continue;
             const dxFromCenter = Math.abs(x - face.cx);
             if (y < shoulderY) {
-              const hdx = (x - face.cx) / (face.ovalRx * 1.56);
+              const hdx = (x - face.cx) / (face.ovalRx * 1.54);
               const hdy = (y - (face.cy - face.h * 0.14)) / (face.ovalRy * 1.56);
               if (hdx * hdx + hdy * hdy > 1.0) opened[idx] = 0;
-            } else if (dxFromCenter > face.ovalRx * 2.45) {
+            } else if (dxFromCenter > face.ovalRx * 2.48) {
               opened[idx] = 0;
-            } else if (dxFromCenter > face.ovalRx * 1.15) {
-              const shSlope = clamp((dxFromCenter - face.ovalRx * 1.15) / (face.ovalRx * 1.3), 0, 1);
+            } else if (dxFromCenter > face.ovalRx * 1.18) {
+              const shSlope = clamp((dxFromCenter - face.ovalRx * 1.18) / (face.ovalRx * 1.3), 0, 1);
               if (y < shoulderY + face.h * 0.42 * shSlope) opened[idx] = 0;
             }
           }
@@ -1377,8 +1379,7 @@
     const adjL = new Float32Array(total);
 
     if (settings.bgRemove) {
-      // Face-centric auto-exposure + contrast calibration when cutting out subject
-      const subjLums = [];
+      // Gentle face exposure balance only for genuinely dim cutouts; preserve true facial shading
       const faceRawLums = [];
       for (let y = 0; y < ah; y++) {
         for (let x = 0; x < aw; x++) {
@@ -1387,53 +1388,25 @@
           const l = (0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]) / 255;
           origL[i] = l;
           if (fgMask[i]) {
-            subjLums.push(l);
-            const fdx = (x - face.cx) / (face.ovalRx * 0.8);
-            const fdy = (y - face.cy) / (face.ovalRy * 0.8);
+            const fdx = (x - face.cx) / (face.ovalRx * 0.85);
+            const fdy = (y - face.cy) / (face.ovalRy * 0.85);
             if (fdx * fdx + fdy * fdy <= 1) faceRawLums.push(l);
           }
         }
       }
-
-      const p2 = percentile(subjLums, 0.02);
-      const p985 = percentile(subjLums, 0.985);
-      const faceP12 = faceRawLums.length ? percentile(faceRawLums, 0.12) : p2;
-      const faceP92 = faceRawLums.length ? percentile(faceRawLums, 0.92) : p985;
-
-      const effLow = Math.min(p2, faceP12 * 0.35);
-      const effHigh = Math.max(faceP92 * 1.08, Math.min(p985, faceP92 * 1.25));
-      const span = Math.max(0.05, effHigh - effLow);
-
-      const stretchedL = new Float32Array(total);
-      const faceStretched = [];
-      for (let y = 0; y < ah; y++) {
-        for (let x = 0; x < aw; x++) {
-          const i = y * aw + x;
-          const sl = clamp((origL[i] - effLow) / span, 0, 1);
-          stretchedL[i] = sl;
-          if (fgMask[i]) {
-            const fdx = (x - face.cx) / face.ovalRx;
-            const fdy = (y - face.cy) / face.ovalRy;
-            if (fdx * fdx + fdy * fdy <= 1) faceStretched.push(sl);
-          }
-        }
-      }
-
-      const faceP60 = clamp(percentile(faceStretched, 0.58), 0.08, 0.92);
-      const gamma = clamp(Math.log(0.63) / Math.log(faceP60), 0.35, 2.4);
-      const faceSpan = Math.max(0.12, faceP92 - faceP12);
-      const autoContrast = clamp(0.3 / faceSpan, 1.0, 1.24);
+      const faceMid = faceRawLums.length ? clamp(percentile(faceRawLums, 0.55), 0.15, 0.85) : 0.5;
+      const autoLift = faceMid < 0.42 ? clamp(0.42 / Math.max(0.18, faceMid), 1.0, 1.35) : 1.0;
 
       for (let i = 0; i < total; i++) {
         const p = i * 4;
-        let newL = Math.pow(stretchedL[i], gamma);
-        newL = clamp((newL - 0.5) * (settings.contrast * autoContrast) + 0.5, 0, 1);
+        const l = origL[i];
+        let newL = clamp(l * autoLift, 0, 1);
+        newL = clamp((newL - 0.5) * settings.contrast + 0.5, 0, 1);
         newL = clamp(newL * settings.brightness, 0, 1);
         adjL[i] = newL;
 
-        const oldL = origL[i];
-        if (oldL > 1e-4) {
-          const ratio = newL / oldL;
+        if (l > 1e-4) {
+          const ratio = newL / l;
           adjData[p] = clamp(Math.round(data[p] * ratio), 0, 255);
           adjData[p + 1] = clamp(Math.round(data[p + 1] * ratio), 0, 255);
           adjData[p + 2] = clamp(Math.round(data[p + 2] * ratio), 0, 255);
@@ -1547,12 +1520,14 @@
     }
 
     let skinArea = 0;
+    let fgArea = 0;
     for (let y = 0; y < ah; y++) {
       for (let x = 0; x < aw; x++) {
         const idx = y * aw + x;
         if (!subjectMask[idx]) continue;
         if (y < bustCutoffY[x]) {
           bustMask[idx] = 1;
+          fgArea++;
           const fdx = (x - face.cx) / face.ovalRx;
           const fdy = (y - face.cy) / face.ovalRy;
           if (fdx * fdx + fdy * fdy <= 1 || skinMap[idx]) skinArea++;
@@ -1619,6 +1594,7 @@
       faceAvgColor: [faceR, faceG, faceB],
       FACE_L: FACE_L,
       skinArea: Math.max(100, skinArea),
+      fgArea: Math.max(200, fgArea),
     };
   }
 
@@ -1783,28 +1759,26 @@
     let dotRadius;
     if (fullPhotoMode) {
       const frameArea = portraitWidth * portraitHeight;
-      const viewportScale = clamp(Math.sqrt((W * H) / (1280 * 800)), 0.72, 1.04);
+      const viewportScale = clamp(Math.sqrt((W * H) / (1280 * 800)), 0.84, 1.08);
       const targetDots =
-        (style === "hd" || style === "glow" ? 10200 : 4400) * densityBoost * viewportScale;
-      const minSp = style === "hd" || style === "glow" ? 2.6 : 3.4;
+        (style === "hd" || style === "glow" ? 13200 : 6200) * densityBoost * viewportScale;
+      const minSp = style === "hd" || style === "glow" ? 2.15 : 2.9;
       sp = Math.max(minSp, Math.sqrt(frameArea / (0.866 * targetDots)));
-      rad = Math.max(1, Math.round((sp / scale) * 0.36));
+      rad = Math.max(1, Math.round((sp / scale) * 0.24));
       dotRadius =
-        Math.max(1.15, sp * (style === "classic" ? 0.36 : 0.47)) * settings.dotSize;
+        Math.max(1.05, sp * (style === "classic" ? 0.39 : 0.51)) * settings.dotSize;
     } else {
-      // Tighter face resolution in HD Photo mode when background removal isolates the subject
-      const baseTargetDots = style === "hd" || style === "glow" ? 5600 : 3200;
-      const minSp = style === "hd" || style === "glow" ? 2.4 : 3.4;
+      const subjAreaPx = (style === "hd" || style === "glow" ? model.fgArea : model.skinArea) * scale * scale;
+      const viewportScale = clamp(Math.sqrt((W * H) / (1280 * 800)), 0.84, 1.08);
+      const baseTargetDots = (style === "hd" || style === "glow" ? 11500 : 4200) * viewportScale;
+      const minSp = style === "hd" || style === "glow" ? 2.15 : 2.9;
       sp = Math.max(
         minSp,
-        Math.sqrt(
-          (model.skinArea * scale * scale) /
-            (baseTargetDots * densityBoost * 0.62 * clamp(portraitWidth / 900, 0.65, 1))
-        )
+        Math.sqrt(subjAreaPx / (0.866 * baseTargetDots * densityBoost))
       );
-      rad = Math.max(1, Math.round((sp / scale) * (style === "hd" ? 0.3 : 0.38)));
+      rad = Math.max(1, Math.round((sp / scale) * 0.24));
       dotRadius =
-        Math.max(1.05, sp * (style === "hd" ? 0.34 : 0.28)) * settings.dotSize;
+        Math.max(1.05, sp * (style === "classic" ? 0.37 : 0.5)) * settings.dotSize;
     }
 
     const cellSize = sp;
@@ -2002,27 +1976,27 @@
       const L = clamp(patch.L, 0, 1);
 
       const mean = (r + g + b) / 3;
-      const satBoost = style === "glow" ? 1.42 : 1.06;
+      const satBoost = style === "glow" ? 1.38 : 1.03;
       let cr = Math.max(0, mean + (r - mean) * satBoost);
       let cg = Math.max(0, mean + (g - mean) * satBoost);
       let cb = Math.max(0, mean + (b - mean) * satBoost);
 
-      // Keep deep shadows/night sky dark and true while giving faces, clothes, and bright details crisp LED glow
+      // Preserve true eye/brow/mustache darks and natural skin tones without washing out facial contrast
       const sharp = clamp(settings.sharpness, 0.5, 2.0);
-      let toneMul = lerp(0.84, 1.24, smoothstep((L - 0.08) / 0.28));
+      let toneMul = lerp(0.95, 1.12, smoothstep((L - 0.14) / 0.35));
       if (Math.abs(sharp - 1.0) > 0.02 && L > 0.015) {
         const sharpL = clamp((L - 0.45) * sharp + 0.45, 0, 1);
-        toneMul *= lerp(1.0, sharpL / L, 0.45);
+        toneMul *= lerp(1.0, sharpL / L, 0.42);
       }
 
       cr = clamp(Math.round(cr * toneMul), 0, 255);
       cg = clamp(Math.round(cg * toneMul), 0, 255);
       cb = clamp(Math.round(cb * toneMul), 0, 255);
 
-      const coreMix = smoothstep((L - 0.14) / 0.55) * 0.32;
-      const ir = clamp(Math.round(cr * (1 - coreMix) + 255 * coreMix), 0, 255);
-      const ig = clamp(Math.round(cg * (1 - coreMix) + 255 * coreMix), 0, 255);
-      const ib = clamp(Math.round(cb * (1 - coreMix) + 255 * coreMix), 0, 255);
+      const coreMix = smoothstep((L - 0.36) / 0.5) * 0.16;
+      const ir = coreMix > 0.02 ? clamp(Math.round(cr * (1 - coreMix) + 255 * coreMix), 0, 255) : cr;
+      const ig = coreMix > 0.02 ? clamp(Math.round(cg * (1 - coreMix) + 255 * coreMix), 0, 255) : cg;
+      const ib = coreMix > 0.02 ? clamp(Math.round(cb * (1 - coreMix) + 255 * coreMix), 0, 255) : cb;
 
       return {
         r: cr,
@@ -2030,7 +2004,7 @@
         b: cb,
         outerColor: rgbString(cr, cg, cb),
         innerColor: rgbString(ir, ig, ib),
-        glowColor: rgbaString(cr, cg, cb, 0.2),
+        glowColor: rgbaString(cr, cg, cb, 0.18),
       };
     }
 
@@ -2202,18 +2176,11 @@
     // STEP 1: SILHOUETTE (skipped around hair/head in HD/Glow, and skipped if bgRemove is off)
     // -------------------------------------------------------------------------
     const edgePoints = [];
-    for (let y = 0; settings.bgRemove && y < ah; y++) {
+    for (let y = 0; settings.bgRemove && style !== "hd" && style !== "glow" && y < ah; y++) {
       for (let x = 0; x < aw; x++) {
         const idx = y * aw + x;
         if (!model.bustMask[idx]) continue;
         if (y >= model.bustCutoffY[x] - 2.2) continue;
-        if (
-          (style === "hd" || style === "glow") &&
-          y < face.y + face.h * 0.98 &&
-          Math.abs(x - face.cx) < face.ovalRx * 1.65
-        ) {
-          continue;
-        }
 
         const isOuterSubjectEdge =
           x === 0 ||
@@ -2330,7 +2297,7 @@
           const inEyeBand =
             onFace && py >= eyeBandTop && py <= eyeBandBot && px >= eyeMinX && px <= eyeMaxX;
 
-          if (fullPhotoMode) {
+          if (fullPhotoMode || style === "hd" || style === "glow") {
             const minGap = style === "classic" ? 0.86 * sp : 0.78 * sp;
             if (hasNeighborWithin(sx, sy, minGap)) continue;
             if (patch.L < 0.015 && !inEyeBand) continue;
@@ -2354,7 +2321,7 @@
               innerColor: cols.innerColor,
               glowColor: cols.glowColor,
               radius: dotRadius,
-              baseAlpha: 1,
+              baseAlpha: portraitFade(py),
               isPortrait: true,
               isHair: false,
               hairWeight: 0,
@@ -2364,88 +2331,6 @@
             };
             portraitDrones.push(drone);
             insertToHash(drone);
-          } else if (style === "hd" || style === "glow") {
-            const inFg = !!model.fgMask[idx];
-            const inNeckCol =
-              inFg &&
-              py >= face.y + face.h * 0.75 &&
-              py <= face.y + face.h * 1.38 &&
-              Math.abs(px - face.cx) < face.ovalRx * 0.72 &&
-              (patch.skinFrac > 0.2 || model.skinMap[idx] || patch.origL < 0.35);
-            const inHairZone =
-              inFg &&
-              py >= Math.max(0, face.y - face.h * 0.55) &&
-              py <= face.y + face.h * 0.92 &&
-              Math.abs(px - face.cx) < face.ovalRx * 1.48;
-            // Hair = dark pixels in head crown/temples (only allow long dark hair below ears if truly hair-dark)
-            const isHairPixel =
-              inHairZone &&
-              !model.skinMap[idx] &&
-              (!onFace ||
-                py < face.y + face.h * 0.2 ||
-                (py < face.y + face.h * 0.54 && Math.abs(px - face.cx) > face.ovalRx * 0.86)) &&
-              (py < face.y + face.h * 0.28 ||
-                (py < face.y + face.h * 0.62 && patch.origL < Math.max(0.4, model.FACE_L * 0.64)) ||
-                (patch.origL < 0.22 && patch.rawChroma < 24));
-
-            // Only neutral bright white collars or cool sky peeking into bottom corners of faceOval
-            const lowerCollarOrSky =
-              onFace &&
-              py >= face.y + face.h * 0.78 &&
-              !model.skinMap[idx] &&
-              patch.skinFrac < 0.15 &&
-              patch.origL > 0.72 &&
-              (patch.rawChroma < 22 || patch.rawB >= patch.rawR);
-            const isFaceDraw = onFace && !lowerCollarOrSky;
-            const isClothPixel =
-              inFg &&
-              !isFaceDraw &&
-              !isHairPixel &&
-              !inNeckCol &&
-              (py >= face.y + face.h * 0.9 || lowerCollarOrSky);
-            const nearSkinInHead =
-              inFg &&
-              patch.skinFrac > 0.45 &&
-              (model.skinMap[idx] || patch.L <= model.FACE_L * 1.08);
-            const headRegion =
-              isFaceDraw || nearSkinInHead || inNeckCol || isHairPixel || isClothPixel;
-
-            if (!headRegion) continue;
-            const minGap = isHairPixel ? 0.82 * sp : isClothPixel ? 1.6 * sp : 0.72 * sp;
-            if (hasNeighborWithin(sx, sy, minGap)) {
-              continue;
-            }
-
-            if (isHairPixel) {
-              addHairFillDrone(px, py, patch, model.gradMag[idx], 1);
-              continue;
-            }
-
-            // Keep dark navy/charcoal clothes subtle while skipping only pitch-black gaps
-            if (patch.L < (isClothPixel ? 0.03 : 0.08) && !inEyeBand) continue;
-
-            let isEyeEdge = false;
-            if (inEyeBand) {
-              const eyeCheck = samplePatch(px, py, Math.max(rad + 1, 3));
-              if (eyeCheck && eyeCheck.hasEyeDark && eyeCheck.hasEyeWhite) isEyeEdge = true;
-            }
-
-            const lumScale = isFaceDraw
-              ? clamp(0.58 + 0.48 * patch.L, 0.55, 1.06)
-              : isClothPixel
-                ? clamp(0.5 + 0.24 * patch.L, 0.48, 0.74)
-                : 0.9;
-            addPortraitDrone(
-              px,
-              py,
-              patch,
-              false,
-              isEyeEdge,
-              dotRadius * lumScale,
-              style === "hd",
-              1.0,
-              isClothPixel
-            );
           } else {
             // Classic Dots style (cutout mode)
             if (!onFace && patch.skinFrac <= 0.5) continue;
@@ -2505,7 +2390,7 @@
     const lineCandidates = [];
     const includeFaceInLines = style === "lines";
     const skipHeadHairLines = style === "hd" || style === "glow";
-    const runLinePass = !fullPhotoMode || style === "lines";
+    const runLinePass = style === "lines" || (!fullPhotoMode && style === "classic");
 
     const edgePad = fullPhotoMode ? 3 : 1;
     for (let y = edgePad; runLinePass && y < ah - edgePad; y++) {
