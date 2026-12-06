@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#050712" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Drone Show" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
+    <title>Drone show</title>
+    <meta
+      name="description"
+      content="A local night-sky drone light show portrait with customizable drone styles, photo adjustments, device audio mixing, firecracker sound editor, and video recording."
+    />
+    <meta property="og:title" content="Drone show" />
+    <meta
+      property="og:description"
+      content="A local night-sky drone light show portrait with customizable drone styles, photo adjustments, device audio mixing, firecracker sound editor, and video recording."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- Full-screen night sky, skyline, fireworks, and drones canvas -->
+    <canvas id="canvas"></canvas>
+
+    <!-- Live recording indicator badge (not drawn onto the recorded canvas) -->
+    <button id="rec-badge" class="rec-badge hidden" type="button" title="Stop recording and save video">
+      <span class="rec-dot"></span>
+      <span id="rec-time">REC 00:00</span>
+      <span class="rec-stop-label">Stop &amp; Save</span>
+    </button>
+
+    <!-- Post-export Save / Share helper for Android WebView & mobile gallery saving -->
+    <div id="export-toast" class="export-toast hidden" role="status" aria-live="polite">
+      <div class="export-toast-head">
+        <span id="export-toast-title">Video ready</span>
+        <button id="export-toast-close" class="export-toast-close" type="button" aria-label="Close save bar">✕</button>
+      </div>
+      <div class="export-toast-actions">
+        <button id="btn-export-save" class="action-pri" type="button">Save to Gallery</button>
+        <button id="btn-export-share" class="action-sec hidden" type="button">Share / Photos</button>
+        <button id="btn-export-copy" class="action-sec hidden" type="button">Copy Link</button>
+      </div>
+      <p id="export-toast-hint" class="export-toast-hint hidden"></p>
+    </div>
+
+    <!-- Welcome / Add Photo screen shown when no photo is loaded -->
+    <main id="welcome" class="welcome hidden" aria-live="polite">
+      <div class="welcome-card">
+        <h1>Drone Show Portrait</h1>
+        <p class="welcome-desc">
+          Turn any photo into a realistic night-sky drone light show with fireworks and custom audio. Everything stays on your device.
+        </p>
+        <input
+          id="welcome-name"
+          class="welcome-input"
+          type="text"
+          maxlength="24"
+          value="YOUR NAME"
+          placeholder="Name under portrait (optional)"
+          aria-label="Name under portrait"
+        />
+        <div class="welcome-actions">
+          <button id="welcome-choose" class="welcome-btn" type="button">Add Photo</button>
+          <button id="welcome-audio" class="welcome-btn-sec" type="button">Add Audio (Optional)</button>
+        </div>
+        <p id="welcome-audio-status" class="welcome-audio-status hidden"></p>
+        <p class="welcome-drop">or drop a photo anywhere on this page</p>
+      </div>
+    </main>
+
+    <!-- Offline connectivity indicator -->
+    <div id="offline-pill" class="offline-pill hidden" role="status" aria-live="polite">
+      Offline Mode — Cached app active
+    </div>
+
+    <!-- Bottom-centre glass control bar -->
+    <nav id="controls" class="controls hidden" aria-label="Show controls">
+      <button id="btn-photo" class="ctrl-btn" type="button" title="Add / Change photo (U)" aria-label="Add or change photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" />
+        </svg>
+      </button>
+      <button id="btn-name" class="ctrl-btn" type="button" title="Edit name (N)" aria-label="Edit name">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2.5 4v3h5v12h3V7h5V4h-13zm19 5h-9v3h3v7h3v-7h3V9z" />
+        </svg>
+      </button>
+      <button id="btn-replay" class="ctrl-btn" type="button" title="Replay show (R)" aria-label="Replay show">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" />
+        </svg>
+      </button>
+      <button id="btn-record" class="ctrl-btn" type="button" title="Record video with audio (V)" aria-label="Record video">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" />
+        </svg>
+      </button>
+      <button id="btn-studio" class="ctrl-btn ctrl-btn-settings" type="button" title="Settings &amp; Edit Show (E)" aria-label="Open Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+        </svg>
+        <span class="ctrl-label">Settings</span>
+      </button>
+      <button id="btn-save" class="ctrl-btn" type="button" title="Save snapshot PNG (S)" aria-label="Save snapshot">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" />
+        </svg>
+      </button>
+      <button id="btn-sound" class="ctrl-btn" type="button" title="Toggle sound (M)" aria-label="Toggle sound">
+        <svg id="icon-sound" viewBox="0 0 24 24" aria-hidden="true">
+          <path id="icon-sound-path" d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z" />
+        </svg>
+      </button>
+    </nav>
+
+    <!-- Easy-to-use Glass Studio Drawer for Photo, Drones, Audio, Firecrackers & Recording -->
+    <aside id="studio" class="studio hidden" aria-label="Customize drone show">
+      <div class="studio-header">
+        <div class="studio-tabs" role="tablist">
+          <button class="studio-tab active" data-tab="portrait" type="button" role="tab" aria-selected="true">Photo &amp; Drones</button>
+          <button class="studio-tab" data-tab="audio" type="button" role="tab" aria-selected="false">Audio &amp; Sound</button>
+          <button class="studio-tab" data-tab="export" type="button" role="tab" aria-selected="false">Record &amp; Save</button>
+        </div>
+        <button id="studio-close" class="studio-close" type="button" aria-label="Close editor">✕</button>
+      </div>
+
+      <div class="studio-body">
+        <!-- TAB 1: PHOTO & DRONE FORMATION -->
+        <section class="tab-panel active" data-panel="portrait">
+          <div class="field-row">
+            <label for="studio-name">Name Under Portrait</label>
+            <input id="studio-name" class="text-input" type="text" maxlength="24" placeholder="Empty = no name" />
+          </div>
+
+          <div class="field-group">
+            <span class="group-label">Drone Portrait Style</span>
+            <div class="seg-grid" id="style-options">
+              <button class="seg-btn active" data-style="hd" type="button">HD Photo</button>
+              <button class="seg-btn" data-style="classic" type="button">Classic Dots</button>
+              <button class="seg-btn" data-style="lines" type="button">Line Art</button>
+              <button class="seg-btn" data-style="glow" type="button">Neon Glow</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="group-label">Reveal Animation</span>
+            <div class="seg-grid cols-3" id="reveal-options">
+              <button class="seg-btn active" data-reveal="globe" type="button">Spin Globe</button>
+              <button class="seg-btn" data-reveal="vortex" type="button">Spiral Vortex</button>
+              <button class="seg-btn" data-reveal="heart" type="button">3D Heart</button>
+              <button class="seg-btn" data-reveal="curtain" type="button">Sky Wave</button>
+              <button class="seg-btn" data-reveal="burst" type="button">Starburst</button>
+              <button class="seg-btn" data-reveal="wings" type="button">Butterfly</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="group-label">Show Playback</span>
+            <div class="seg-grid cols-3" id="playback-options">
+              <button class="seg-btn active" data-playmode="loop" type="button">27s Loop</button>
+              <button class="seg-btn" data-playmode="reveal" type="button">Reveal Now</button>
+              <button class="seg-btn" data-playmode="hold" type="button">Hold Face</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toggle-row">
+            <label for="opt-bg-remove">Remove Background</label>
+            <input id="opt-bg-remove" type="checkbox" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Photo Zoom</span><span id="val-zoom">1.00x</span></div>
+            <input id="opt-zoom" type="range" min="0.8" max="2.6" step="0.05" value="1" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Move Left / Right</span><span id="val-panx">0%</span></div>
+            <input id="opt-panx" type="range" min="-45" max="45" step="1" value="0" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Move Up / Down</span><span id="val-pany">0%</span></div>
+            <input id="opt-pany" type="range" min="-45" max="45" step="1" value="0" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Photo Brightness</span><span id="val-bright">100%</span></div>
+            <input id="opt-bright" type="range" min="50" max="170" step="2" value="100" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Photo Contrast</span><span id="val-contrast">100%</span></div>
+            <input id="opt-contrast" type="range" min="60" max="170" step="2" value="100" />
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Drone Density (Count)</span><span id="val-density">100%</span></div>
+            <input id="opt-density" type="range" min="50" max="170" step="5" value="100" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Drone Dot Size</span><span id="val-dotsize">100%</span></div>
+            <input id="opt-dotsize" type="range" min="65" max="165" step="5" value="100" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Face Sharpness</span><span id="val-sharp">100%</span></div>
+            <input id="opt-sharp" type="range" min="50" max="160" step="5" value="100" />
+          </div>
+
+          <div class="studio-actions-row">
+            <button id="btn-change-photo-panel" class="action-sec" type="button">Change Photo</button>
+            <button id="btn-reset-portrait" class="action-sec" type="button">Reset Edits</button>
+          </div>
+        </section>
+
+        <!-- TAB 2: DEVICE AUDIO & FIRECRACKER SOUND EDITOR -->
+        <section class="tab-panel" data-panel="audio">
+          <div class="field-group">
+            <span class="group-label">Device Audio / Music Track</span>
+            <p id="audio-track-name" class="muted-note">No audio selected (firecrackers only)</p>
+            <div class="studio-actions-row">
+              <button id="btn-choose-audio" class="action-pri" type="button">Select Audio File</button>
+              <button id="btn-clear-audio" class="action-sec hidden" type="button">Remove</button>
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Music Volume</span><span id="val-music-vol">85%</span></div>
+            <input id="opt-music-vol" type="range" min="0" max="100" step="2" value="85" />
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="field-group">
+            <span class="group-label">Firecracker Sound Style</span>
+            <div class="seg-grid cols-3" id="fx-sound-presets">
+              <button class="seg-btn active" data-fxpreset="classic" type="button">Classic</button>
+              <button class="seg-btn" data-fxpreset="bass" type="button">Heavy Bass</button>
+              <button class="seg-btn" data-fxpreset="crackle" type="button">Crackle</button>
+              <button class="seg-btn" data-fxpreset="whistle" type="button">Whistles</button>
+              <button class="seg-btn" data-fxpreset="soft" type="button">Soft</button>
+              <button class="seg-btn" data-fxpreset="mute" type="button">Silent</button>
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Firecracker Volume</span><span id="val-fx-vol">70%</span></div>
+            <input id="opt-fx-vol" type="range" min="0" max="100" step="2" value="70" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Boom / Bass Depth</span><span id="val-fx-bass">100%</span></div>
+            <input id="opt-fx-bass" type="range" min="0" max="160" step="5" value="100" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Crackle Sparks</span><span id="val-fx-crackle">100%</span></div>
+            <input id="opt-fx-crackle" type="range" min="0" max="160" step="5" value="100" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Rocket Whistle</span><span id="val-fx-whistle">100%</span></div>
+            <input id="opt-fx-whistle" type="range" min="0" max="160" step="5" value="100" />
+          </div>
+
+          <div class="field-group">
+            <span class="group-label">Fireworks Rate</span>
+            <div class="seg-grid cols-3" id="fx-rate-options">
+              <button class="seg-btn" data-fxrate="calm" type="button">Calm</button>
+              <button class="seg-btn active" data-fxrate="normal" type="button">Normal</button>
+              <button class="seg-btn" data-fxrate="finale" type="button">Finale</button>
+            </div>
+          </div>
+
+          <button id="btn-test-boom" class="action-sec full-w" type="button">Test Firecracker Sound</button>
+        </section>
+
+        <!-- TAB 3: RECORD VIDEO & SAVE -->
+        <section class="tab-panel" data-panel="export">
+          <p class="muted-note">
+            Records the full-screen drone show together with your selected device audio and firecracker sounds directly to your device downloads / gallery.
+          </p>
+
+          <button id="btn-rec-manual" class="action-pri full-w" type="button">Start Recording Now</button>
+          <button id="btn-rec-full" class="action-sec full-w" type="button">Record Full 27s Show (Auto-Save)</button>
+
+          <div id="last-export-box" class="last-export-box hidden">
+            <span id="last-export-label" class="group-label">Last Recording Ready</span>
+            <div class="studio-actions-row">
+              <button id="btn-last-download" class="action-sec" type="button">Save MP4 Again</button>
+              <button id="btn-last-share" class="action-sec hidden" type="button">Share / Gallery</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <button id="btn-save-png-panel" class="action-sec full-w" type="button">Save Still Portrait (PNG)</button>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Inline name prompt dialog -->
+    <div id="name-modal" class="name-modal hidden" role="dialog" aria-modal="true" aria-labelledby="name-modal-title">
+      <form id="name-form" class="name-dialog">
+        <label id="name-modal-title" for="name-input">Name under portrait (leave empty for none)</label>
+        <input id="name-input" type="text" maxlength="24" autocomplete="off" />
+        <div class="name-actions">
+          <button id="name-cancel" type="button" class="name-btn-secondary">Cancel</button>
+          <button type="submit" class="name-btn-primary">Apply</button>
+        </div>
+      </form>
+    </div>
+
+    <input id="file-input" type="file" accept="image/*" hidden />
+    <input id="audio-input" type="file" accept="audio/*" hidden />
+
+    <script src="photo.js"></script>
+    <script src="drone-show.js"></script>
+  </body>
+</html>

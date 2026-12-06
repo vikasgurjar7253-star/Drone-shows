@@ -1,0 +1,6 @@
+{
+  "name": "Drone show",
+  "description": "A local night-sky drone light show portrait with fireworks and synthesized firecracker sound.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
